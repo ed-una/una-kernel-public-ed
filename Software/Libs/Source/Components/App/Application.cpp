@@ -191,7 +191,10 @@ bool Application::resume(uint32_t timeout)
 bool Application::runGlance(uint32_t timeout)
 {
     mGlanceRequested = true;
+    // Asked again: whatever happened to the last start no longer stands.
+    mGlanceRunFailed.value.store(false);
     if(!create()) {
+        noteGlanceRunFailed();
         return false;
     }
 
@@ -217,6 +220,7 @@ bool Application::hasPendingRequests() const
 bool Application::stopGlance(uint32_t timeout)
 {
     mGlanceRequested = false;
+    mGlanceRunFailed.value.store(false);
     if (!isCreated()) {
         return true;
     }
@@ -1460,6 +1464,12 @@ void AppInstance::appLifeCycle(SDK::MessageBase* msg)
                     mLifeCycleCb->onSrvStart(mBase);
                 }
                 mLifeCycleCb->onGlanceRun(mBase);
+            }
+
+            // Refused (no image slot, for one): the Backend may ask again
+            // once a slot frees, while the Glances screen is open.
+            if (!status && mBase) {
+                mBase->noteGlanceRunFailed();
             }
 
             // Last, so the line's own cost is not charged to the start. "queued"
