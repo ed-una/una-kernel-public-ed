@@ -732,24 +732,26 @@ App::IconRef Manager::getIconSet(uint64_t appId)
     return set;
 }
 
-std::vector<App::GlanceData> Manager::getGlancesData(uint32_t nowMs, GlanceListCounts *counts)
+uint16_t Manager::glanceListCapacity(bool atRest) const
 {
-    std::vector<App::GlanceData> result;
-    uint32_t cnt = 0;
-    for (auto &app : mApps) {
-        if (!app.isType(App::Type::kGlance)) {
-            continue;
+    uint32_t n = 0;
+    for (const auto &app : mApps) {
+        if (app.isType(App::Type::kGlance) && (atRest || app.mGlanceRequested)) {
+            n++;
         }
-        cnt++;
     }
-    result.reserve(cnt);
+    return static_cast<uint16_t>(n > UINT16_MAX ? UINT16_MAX : n);
+}
 
+void Manager::getGlancesData(uint32_t nowMs, App::GlanceList::Builder &out, GlanceListCounts *counts)
+{
     GlanceListCounts made;
     for (auto &app : mApps) {
         if (!app.isType(App::Type::kGlance)) {
             continue;
         }
 
+        // A pointer to what it last sent, not a copy of it.
         const App::GlanceSnapshot s = app.getGlanceSnapshot();
 
         App::GlanceInputs in;
@@ -757,27 +759,31 @@ std::vector<App::GlanceData> Manager::getGlancesData(uint32_t nowMs, GlanceListC
         in.alive         = s.alive;
         in.glanceRunning = s.glanceRunning;
         in.updates       = s.updates;
-        in.hasData       = s.data.count > 0;
+        in.hasData       = s.data && s.data->count() > 0;
         in.msSinceStart  = GlanceTiming::ElapsedMs(s.startMs, nowMs);
-        in.hasCache      = app.mLastGlance.valid();
+        in.hasCache      = static_cast<bool>(app.mLastGlance);
 
         switch (App::SelectGlance(in)) {
             case App::GlanceSource::kLive:
-                app.mLastGlance.store(s.data);
-                result.push_back(s.data);
+                // The same entry becomes the cache: shared, not copied.
+                app.mLastGlance = s.data;
+                out.push(s.data);
                 made.live++;
                 break;
 
             case App::GlanceSource::kCached:
-                result.push_back(app.mLastGlance.expand(app.getName(), app.getSrvPID()));
+                out.push(app.mLastGlance);
                 made.cached++;
                 break;
 
             case App::GlanceSource::kPlaceholder:
                 // Its name and nothing else: the row is there from the first
                 // list, so the list does not grow as the apps report.
-                result.push_back(glancePlaceholder(app));
-                made.placeholder++;
+                if (out.push(glancePlaceholder(app))) {
+                    made.placeholder++;
+                } else {
+                    made.failed++;
+                }
                 break;
 
             case App::GlanceSource::kOmit:
@@ -788,40 +794,42 @@ std::vector<App::GlanceData> Manager::getGlancesData(uint32_t nowMs, GlanceListC
     if (counts) {
         *counts = made;
     }
-    return result;
 }
 
-std::vector<App::GlanceData> Manager::getGlancesAtRest(GlanceListCounts *counts)
+void Manager::getGlancesAtRest(App::GlanceList::Builder &out, GlanceListCounts *counts)
 {
-    std::vector<App::GlanceData> result;
     GlanceListCounts made;
     for (auto &app : mApps) {
         if (!app.isType(App::Type::kGlance)) {
             continue;
         }
-        if (App::SelectGlanceAtRest(app.mLastGlance.valid()) == App::GlanceSource::kCached) {
-            result.push_back(app.mLastGlance.expand(app.getName(), app.getSrvPID()));
+        if (App::SelectGlanceAtRest(static_cast<bool>(app.mLastGlance)) == App::GlanceSource::kCached) {
+            out.push(app.mLastGlance);
             made.cached++;
-        } else {
-            result.push_back(glancePlaceholder(app));
+        } else if (out.push(glancePlaceholder(app))) {
             made.placeholder++;
+        } else {
+            made.failed++;
         }
     }
 
     if (counts) {
         *counts = made;
     }
-    return result;
 }
 
 // The same row on both paths, so the list the GUI keeps from boot and the
 // first list of a visit name and order each app the same way.
-App::GlanceData Manager::glancePlaceholder(const App::Application &app)
+App::GlanceEntryRef Manager::glancePlaceholder(App::Application &app)
 {
-    App::GlanceData d {};
-    snprintf(d.altname, sizeof(d.altname), "%s", app.getName());
-    d.pid = app.getSrvPID();
-    return d;
+    if (!app.mGlanceName) {
+        app.mGlanceName = App::MakeGlanceName(app.getName(), app.getSrvPID());
+        if (!app.mGlanceName) {
+            LOG_WARNING("[%s] left out of the glance list: no memory for its name (%lu bytes)\n",
+                        app.getName(), static_cast<unsigned long>(App::GlanceEntry::BlockBytes(0)));
+        }
+    }
+    return app.mGlanceName;
 }
 
 void Manager::autoRun()

@@ -42,7 +42,7 @@ uint32_t GlancesView::getSelectedGlance()
     return menu.getSelectedGlance();
 }
 
-void GlancesView::updAppList(const std::shared_ptr<std::vector<App::GlanceData>> &list)
+void GlancesView::updAppList(const App::GlanceListRef &list)
 {
     const int16_t itemsBefore = menu.getNumberOfItems();
     menu.updAppList(list);
@@ -59,7 +59,7 @@ void GlancesView::updAppList(const std::shared_ptr<std::vector<App::GlanceData>>
               static_cast<int>(menu.getNumberOfItems()));
 }
 
-void GlancesView::showKeptList(const std::shared_ptr<std::vector<App::GlanceData>> &list)
+void GlancesView::showKeptList(const App::GlanceListRef &list)
 {
     menu.updAppList(list);
     LOG_DEBUG("GlanceTiming: kept list applied at frame 0: %lu glances, items %d\n",

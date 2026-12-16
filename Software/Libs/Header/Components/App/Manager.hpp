@@ -111,31 +111,42 @@ public:
         uint32_t live = 0;
         uint32_t cached = 0;
         uint32_t placeholder = 0;
+        uint32_t failed = 0;    ///< left out: no memory for its name entry
     };
 
     /**
-     * @brief   The glance list for the Glances screen.
+     * @brief   How many glances a list can hold: the glance apps asked to
+     *          start on this visit, or (@p atRest) every installed one.
+     *          Only these can be in it, so a list is made exactly this size.
+     */
+    uint16_t glanceListCapacity(bool atRest) const;
+
+    /**
+     * @brief   Fill the glance list for the Glances screen.
      * @details One entry per glance app asked to start on this visit, chosen
      *          by App::SelectGlance(): what it sent, what it showed last time
      *          while it starts, or its name alone on the first visit. Entries
-     *          that are live become the app's cached values.
+     *          that are live become the app's cached values. Every entry is
+     *          shared, not copied: the list holds a pointer to each.
      * @note    Backend thread only: it reads and writes each app's cache.
      * @param   nowMs: the current time, for the hold on a first update.
+     * @param   out: made with glanceListCapacity(false).
      * @param   counts: filled in, if given.
      */
-    std::vector<App::GlanceData> getGlancesData(uint32_t nowMs, GlanceListCounts *counts = nullptr);
+    void getGlancesData(uint32_t nowMs, App::GlanceList::Builder &out, GlanceListCounts *counts = nullptr);
 
     /**
-     * @brief   The glance list while the Glances screen is closed.
+     * @brief   Fill the glance list while the Glances screen is closed.
      * @details Every installed glance app, chosen by App::SelectGlanceAtRest():
      *          what it showed on the last visit, or its name alone. Sent at
      *          boot and after the USB drive closes, so the GUI holds a full
      *          list before the first visit and the screen opens with every
      *          row on its first frame.
      * @note    Backend thread only: it reads each app's cache.
+     * @param   out: made with glanceListCapacity(true).
      * @param   counts: filled in, if given (live is always 0).
      */
-    std::vector<App::GlanceData> getGlancesAtRest(GlanceListCounts *counts = nullptr);
+    void getGlancesAtRest(App::GlanceList::Builder &out, GlanceListCounts *counts = nullptr);
 
     void autoRun();
 
@@ -231,8 +242,9 @@ private:
     static bool isListable(const App::Application &app);
 
     /// A glance's row before it has shown anything: its name, and its PID as
-    /// its identity.
-    static App::GlanceData glancePlaceholder(const App::Application &app);
+    /// its identity. One entry per app, made the first time and kept; null
+    /// if there is no memory for it (logged).
+    static App::GlanceEntryRef glancePlaceholder(App::Application &app);
     App::Application* contains(const App::Application* ptr);
 
     void guiTickTimCb(void *arg);

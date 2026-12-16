@@ -483,8 +483,9 @@ private:
     //    list in flight at a time, and the GUI's own ask goes through it too;
     //  - what each app contributes to a list is App::SelectGlance()'s answer:
     //    live, its values from the last visit while it starts (the kernel
-    //    keeps them, App::CachedGlance), or its name alone on the first visit.
-    //    The kernel copies the icons when they are sent (CopyGlanceImages),
+    //    keeps them, sharing the entry the app sent), or its name alone on
+    //    the first visit. The kernel copies the icons when they are sent
+    //    (MakeGlanceEntry),
     //    as the watch does, so a list never points into an app.
     //  - asking them holds the Backend thread (startGlances()): 178 to 249 ms
     //    with 11 glances installed, measured on the watch. Whatever the
@@ -517,7 +518,8 @@ private:
     uint32_t      mGlanceListsSent    = 0;
     MockGlanceApp mGlanceApp[skGlancesCount];
     App::GlanceListSignal mGlanceSignal;
-    App::CachedGlance     mGlanceCache[skGlancesCount];   // outlives the visit
+    App::GlanceEntryRef   mGlanceCache[skGlancesCount];   // outlives the visit
+    App::GlanceEntryRef   mGlanceName[skGlancesCount];    // name only, made once
     uint32_t      mBackendHeldTicks   = 0;      // left of the startGlances() hold
     bool          mGlanceListDeferred = false;  // a list asked for during the hold
 
@@ -660,30 +662,37 @@ private:
         }
     }
 
+    // The kernel's Manager::glancePlaceholder(): one name-only entry per app.
+    App::GlanceEntryRef glanceName(uint32_t i)
+    {
+        if (!mGlanceName[i]) {
+            mGlanceName[i] = App::MakeGlanceName(mGlance[i].name(), mGlance[i].pid());
+        }
+        return mGlanceName[i];
+    }
+
     // Backend::sendGlancesAtRest(): every glance, kept by the GUI for the first
     // frame of the next visit. Outside the signal, as on the watch.
     void sendGlancesAtRest(const char *reason)
     {
-        std::vector<App::GlanceData> v;
+        App::GlanceList::Builder v(static_cast<uint16_t>(skGlancesCount));
         unsigned cached = 0, placeholder = 0;
         for (uint32_t i = 0; i < skGlancesCount; ++i) {
-            if (App::SelectGlanceAtRest(mGlanceCache[i].valid()) == App::GlanceSource::kCached) {
-                v.push_back(mGlanceCache[i].expand(mGlance[i].name(), mGlance[i].pid()));
+            if (App::SelectGlanceAtRest(static_cast<bool>(mGlanceCache[i])) == App::GlanceSource::kCached) {
+                v.push(mGlanceCache[i]);
                 cached++;
             } else {
-                App::GlanceData d{};
-                snprintf(d.altname, sizeof(d.altname), "%s", mGlance[i].name());
-                d.pid = mGlance[i].pid();
-                v.push_back(d);
+                v.push(glanceName(i));
                 placeholder++;
             }
         }
+        const size_t items = v.size();
         B2GEvent::UserAppGlanceList rsp{};
         rsp.atRest = true;
-        rsp.list = std::make_shared<std::vector<App::GlanceData>>(v);
+        rsp.list = v.publish();
         sendToGui(rsp);
         LOG_DEBUG("GlanceTiming: [mock kernel] list at rest (%s): %u items (cached %u, placeholder %u)\n",
-                  reason, static_cast<unsigned>(v.size()), cached, placeholder);
+                  reason, static_cast<unsigned>(items), cached, placeholder);
     }
 
     void sendGlanceList(const char *reason)
@@ -695,52 +704,49 @@ private:
             return;
         }
         mGlanceSignal.beginBuild();
-        std::vector<App::GlanceData> v;
-        v.reserve(skGlancesCount);
+        App::GlanceList::Builder v(static_cast<uint16_t>(skGlancesCount));
         unsigned live = 0, cached = 0, placeholder = 0;
         for (uint32_t i = 0; i < skGlancesCount; ++i) {
             const MockGlanceApp &a = mGlanceApp[i];
-            const App::GlanceData &stored = mGlance[i].stored();
+            const App::GlanceEntryRef &stored = mGlance[i].stored();
 
             App::GlanceInputs in;
             in.requested     = mGlancesOpen;
             in.alive         = a.state != MockGlanceApp::State::Off;
             in.glanceRunning = a.state == MockGlanceApp::State::Running;
             in.updates       = a.updates;
-            in.hasData       = stored.count > 0;
+            in.hasData       = stored && stored->count() > 0;
             in.msSinceStart  = (mGlanceTick - a.startTick) * skMsPerTick;
-            in.hasCache      = mGlanceCache[i].valid();
+            in.hasCache      = static_cast<bool>(mGlanceCache[i]);
 
             switch (App::SelectGlance(in)) {
                 case App::GlanceSource::kLive:
-                    mGlanceCache[i].store(stored);
-                    v.push_back(stored);
+                    mGlanceCache[i] = stored;
+                    v.push(stored);
                     live++;
                     break;
                 case App::GlanceSource::kCached:
-                    v.push_back(mGlanceCache[i].expand(mGlance[i].name(), mGlance[i].pid()));
+                    v.push(mGlanceCache[i]);
                     cached++;
                     break;
-                case App::GlanceSource::kPlaceholder: {
-                    App::GlanceData d{};
-                    snprintf(d.altname, sizeof(d.altname), "%s", mGlance[i].name());
-                    d.pid = mGlance[i].pid();
-                    v.push_back(d);
+                case App::GlanceSource::kPlaceholder:
+                    v.push(glanceName(i));
                     placeholder++;
-                } break;
+                    break;
                 case App::GlanceSource::kOmit:
                     break;
             }
         }
 
+        const size_t items = v.size();
         B2GEvent::UserAppGlanceList rsp{};
-        rsp.list = std::make_shared<std::vector<App::GlanceData>>(v);
+        rsp.list = v.publish();
         sendToGui(rsp);
 
         LOG_DEBUG("GlanceTiming: [mock kernel] list #%u (%s): %u items "
                   "(live %u, cached %u, placeholder %u), t+%u\n",
                   static_cast<unsigned>(++mGlanceListsSent), reason,
-                  static_cast<unsigned>(v.size()), live, cached, placeholder,
+                  static_cast<unsigned>(items), live, cached, placeholder,
                   static_cast<unsigned>(mGlanceTick * skMsPerTick));
     }
 
@@ -1083,14 +1089,17 @@ private:
         // As the kernel stores an update: a copy, icons included.
         void store()
         {
-            App::GlanceData d = getData();
-            App::CopyGlanceImages(d, mStored.pixels);
-            mStored = d;
+            App::GlanceEntryRef d = App::MakeGlanceEntry(mAltName, mPid, mUI.data(),
+                    static_cast<uint32_t>(mUI.size()),
+                    mStored ? mStored->pixels() : App::GlancePixelsRef());
+            if (d) {
+                mStored = std::move(d);
+            }
         }
-        void clearStored() { mStored = App::GlanceData{}; }
+        void clearStored() { mStored.reset(); }
         const char *name() const { return mAltName; }
         uint32_t pid() const { return mPid; }
-        const App::GlanceData &stored() const { return mStored; }
+        const App::GlanceEntryRef &stored() const { return mStored; }
 
         // What a stock glance shows before its sensor value arrives.
         void setPlaceholder()
@@ -1099,18 +1108,6 @@ private:
             mTextTemperature.setText("---");
         }
 
-        App::GlanceData getData() {
-            App::GlanceData d{};
-            d.count = static_cast<uint8_t>(mUI.size());
-            for (uint8_t i = 0; i < d.count; i++) {
-                d.ctrls[i] = mUI.data()[i];
-            }
-            snprintf(d.altname, sizeof(d.altname), mAltName);
-            d.pid = mPid;
-
-            return d;
-        }
-        
         void glanceUpdate()
         {
             mTemperature += 0.1f;
@@ -1192,7 +1189,7 @@ private:
         SDK::Glance::ControlText mTextTime;
         SDK::Glance::ControlText mTextTemperature;
         float                    mTemperature;
-        App::GlanceData          mStored{};
+        App::GlanceEntryRef      mStored;
     };
 
     GlanceProvider mGlance[skGlancesCount];
