@@ -24,6 +24,8 @@
 namespace App
 {
 
+class Sorter;
+
 /**
  * @brief Central application manager on the kernel side.
  *
@@ -112,6 +114,8 @@ public:
         uint32_t cached = 0;
         uint32_t placeholder = 0;
         uint32_t failed = 0;    ///< left out: no memory for its name entry
+        uint32_t stopped = 0;   ///< of cached and placeholder: asked, but not
+                                ///< running (refused or exited), row kept
     };
 
     /**
@@ -153,12 +157,20 @@ public:
     void stopAll();
 
     /**
-     * @brief   Ask every glance app to start its glance.
+     * @brief   Ask every glance app to start its glance, nearest first.
+     * @details In the wheel's order (@p order, as the lists are sorted),
+     *          starting from the glance @p nearPid and working outwards both
+     *          ways (App::GlanceListOrder::ForEachNearestFirst): the kernel
+     *          creates them one by one, and when it runs out of room (image
+     *          slots) the ones refused are the ones furthest from the user.
+     *          In install order if there is no memory to sort them.
+     * @param   order: the sort of the glance lists.
+     * @param   nearPid: the glance the screen opens on, or 0 for Notifications.
      * @retval  How many were asked, for the GlanceTiming lines. Each request
      *          is sent without waiting, so this says nothing about whether
      *          they have started.
      */
-    uint32_t startGlances();
+    uint32_t startGlances(const App::Sorter &order, uint32_t nearPid);
     void stopGlances();
 
     /**

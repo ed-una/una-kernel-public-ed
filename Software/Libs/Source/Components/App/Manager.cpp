@@ -13,6 +13,9 @@
 #include "App/IconPool.hpp"
 #include "App/GlanceTiming.hpp"
 #include "App/GlanceSelect.hpp"
+#include "App/AppSorter.hpp"
+#include "Shared/GlanceListOrder.hpp"
+#include "Shared/NothrowVec.hpp"
 
 #include <algorithm>
 #include <string>
@@ -763,7 +766,14 @@ void Manager::getGlancesData(uint32_t nowMs, App::GlanceList::Builder &out, Glan
         in.msSinceStart  = GlanceTiming::ElapsedMs(s.startMs, nowMs);
         in.hasCache      = static_cast<bool>(app.mLastGlance);
 
-        switch (App::SelectGlance(in)) {
+        const App::GlanceSource source = App::SelectGlance(in);
+        if (!in.alive && (source == App::GlanceSource::kCached ||
+                          source == App::GlanceSource::kPlaceholder)) {
+            // Refused or gone: the row keeps what it showed last time.
+            made.stopped++;
+        }
+
+        switch (source) {
             case App::GlanceSource::kLive:
                 // The same entry becomes the cache: shared, not copied.
                 app.mLastGlance = s.data;
@@ -863,18 +873,53 @@ void Manager::stopAll()
 // which the header says nothing about. Every app carrying the legacy bit would
 // be started on every visit to the glances screen and left to release itself by
 // code that was never written for the case.
-uint32_t Manager::startGlances()
+//
+// The order matters when there is not room for every glance: each runGlance()
+// creates its app before the next is asked, and once the image slots are
+// taken the rest are refused. Nearest first, the refused ones are those
+// furthest round the wheel from where the user is.
+uint32_t Manager::startGlances(const App::Sorter &order, uint32_t nearPid)
 {
     LOG_INFO("Start all glances\n");
     // Counted whatever runGlance() returns: without a timeout it does not wait
     // for the app to answer, so its result never says the app was asked.
     uint32_t asked = 0;
+
+    App::NothrowVec<App::Application *> glances;
+    if (!glances.reserve(mApps.size())) {
+        LOG_WARNING("Glances started in install order: no memory to sort them\n");
+        for (auto &app : mApps) {
+            if (app.getType() == App::Type::kGlance) {
+                app.runGlance();
+                asked++;
+            }
+        }
+        return asked;
+    }
+
     for (auto &app : mApps) {
         if (app.getType() == App::Type::kGlance) {
-            app.runGlance();
-            asked++;
+            glances.push_back(&app);
         }
     }
+
+    // The wheel's order: the same sort as the lists, by the same names.
+    order.sort(glances.begin(), glances.end(), [](App::Application *app) -> std::string_view {
+        return std::string_view{app->getName()};
+    });
+
+    size_t at = 0;    // Notifications, and where an app no longer there leaves the user
+    for (size_t i = 0; i < glances.size(); ++i) {
+        if (nearPid != App::GlanceListOrder::kNotifications && glances[i]->getSrvPID() == nearPid) {
+            at = i + 1;
+            break;
+        }
+    }
+
+    App::GlanceListOrder::ForEachNearestFirst(glances.size(), at, [&](size_t i) {
+        glances[i]->runGlance();
+        asked++;
+    });
     return asked;
 }
 

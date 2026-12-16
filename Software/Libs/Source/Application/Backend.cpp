@@ -1192,7 +1192,7 @@ void Backend::guiHandler(const G2BEvent::UserAppGlancesStart &evt)
     mGlancesOpen.store(true);
 
     App::Manager& appmgr = App::Manager::GetInstance();
-    const uint32_t asked = appmgr.startGlances();
+    const uint32_t asked = appmgr.startGlances(App::Sorter(mSettings.glances), evt.nearPid);
 
     // How long this held the Backend thread: the GUI's first list request is
     // queued behind it, so it is the first thing the screen waits for.
@@ -1282,13 +1282,14 @@ void Backend::sendGlanceList(const char *reason)
     }
 
     const uint32_t nowMs = OS::GetTimeMs();
-    GLANCE_TIMING_LOG("list #%lu (%s): %lu items (live %lu, cached %lu, placeholder %lu), "
-            "built in %lu ms%s, t+%lu\n",
+    GLANCE_TIMING_LOG("list #%lu (%s): %lu items (live %lu, cached %lu, placeholder %lu, "
+            "stopped %lu), built in %lu ms%s, t+%lu\n",
             static_cast<unsigned long>(++mGlanceListsSent), reason,
             static_cast<unsigned long>(items),
             static_cast<unsigned long>(made.live),
             static_cast<unsigned long>(made.cached),
             static_cast<unsigned long>(made.placeholder),
+            static_cast<unsigned long>(made.stopped),
             static_cast<unsigned long>(App::GlanceTiming::ElapsedMs(startMs, nowMs)),
             sent ? "" : ", DROPPED (GUI queue full)",
             static_cast<unsigned long>(App::GlanceTiming::SinceOpenMs(nowMs)));
