@@ -28,6 +28,158 @@ void MenuGlances::initialize()
     wheel.setNumberOfItems(Id::COUNT);
     wheel.setCircular(false);
     sideBar.setCount(Id::COUNT);
+
+    // Over the wheel: the names gliding in the bands. Added in the simulator
+    // whatever the setting, so the v key can bring it in.
+#if !defined(SIMULATOR)
+    if (Gui::Config::kGlancesScrollFx != 0)
+#endif
+    {
+        mOrbitFx.setPosition(GlanceOrbitFx::kX, GlanceOrbitFx::kY,
+                             GlanceOrbitFx::kWidth, GlanceOrbitFx::kHeight);
+        mOrbitFx.initialize();
+        add(mOrbitFx);
+
+        setScrollVariant(Gui::Config::kGlancesScrollFx);
+    }
+
+    // On top of the centre item, drawing nothing: it only notes when a frame
+    // draws the centre (press to data, GlanceFx).
+    mDataProbe.setPosition(0, GlanceOrbitFx::kCentreRowTop, getWidth(), GlanceOrbitFx::kRowPitch);
+    mDataProbe.setTouchable(false);
+    add(mDataProbe);
+}
+
+void MenuGlances::setScrollVariant(uint8_t variant)
+{
+    mScrollVariant = (variant == 7) ? variant : 0;
+    mOrbitFx.cancel();
+
+    // The resting names take the Track menu's distance-1 tier, so the scroll
+    // hands over to them without a change (update() restyles every row).
+    update();
+}
+
+bool MenuGlances::isOrbitScroll() const
+{
+    return mScrollVariant == 7;
+}
+
+bool MenuGlances::isScrolling() const
+{
+    return wheel.isAnimating() || mOrbitFx.isRunning();
+}
+
+void MenuGlances::tickScrollFx()
+{
+    mOrbitFx.tick();
+    reportPressToData();
+}
+
+void MenuGlances::cycleScrollFx()
+{
+    setScrollVariant(mScrollVariant == 7 ? 0 : 7);
+    LOG_DEBUG("GlanceFx: variant %u, %s\n", static_cast<unsigned>(mScrollVariant),
+              mScrollVariant == 7 ? "names glide in the bands, data snaps" : "wheel");
+}
+
+bool MenuGlances::rowHasData(int16_t row) const
+{
+    if (row == Id::NOTIFICATION) {
+        return true;
+    }
+    const int16_t i = static_cast<int16_t>(row - Id::COUNT);
+    return i >= 0 && i < static_cast<int16_t>(mWidgetsPool.size()) && !mWidgetsPool[i].controlMap.empty();
+}
+
+const char* MenuGlances::rowName(int16_t row) const
+{
+    if (row == Id::NOTIFICATION) {
+        return "Notifications";
+    }
+    const int16_t i = static_cast<int16_t>(row - Id::COUNT);
+    return (i >= 0 && i < static_cast<int16_t>(mWidgetsPool.size())) ? mWidgetsPool[i].altname : "?";
+}
+
+void MenuGlances::armPressToData(int16_t row)
+{
+    const uint32_t now = GlanceOrbitFx::ticksNow();
+    if (mPress.armed) {
+        LOG_DEBUG("GlanceFx: press to data: none for %s, cut by the next press after %lu ms\n",
+                  rowName(mPress.row),
+                  static_cast<unsigned long>(GlanceOrbitFx::ticksToUs(now - mPress.pressTicks) / 1000));
+    } else if (mPress.reportDue) {
+        reportPressToData();
+    }
+    mPress = PressToData{};
+    mPress.armed = true;
+    mPress.row = row;
+    mPress.variant = mScrollVariant;
+    mPress.pressTicks = now;
+    mPress.heldAtPress = rowHasData(row);
+}
+
+void MenuGlances::notePressData()
+{
+    if (!mPress.armed) {
+        return;
+    }
+    // A new list keeps the item shown by identity; follow it if it moved.
+    mPress.row = wheel.getSelectedItem();
+    if (!mPress.heldAtPress && !mPress.arrived && rowHasData(mPress.row)) {
+        mPress.arrived = true;
+        mPress.arrivedTicks = GlanceOrbitFx::ticksNow();
+    }
+}
+
+void MenuGlances::onCentreDrawn() const
+{
+    if (!mPress.armed) {
+        return;
+    }
+    // Still: the wheel at rest on the item, and the item has content to
+    // show. Names gliding in the bands never cover the centre.
+    if (wheel.getSelectedItem() != mPress.row || wheel.isAnimating() || !rowHasData(mPress.row)) {
+        return;
+    }
+    mPress.shownTicks = GlanceOrbitFx::ticksNow();
+    mPress.armed = false;
+    mPress.reportDue = true;
+}
+
+void MenuGlances::reportPressToData()
+{
+    if (!mPress.reportDue) {
+        return;
+    }
+    mPress.reportDue = false;
+    const unsigned long ms = GlanceOrbitFx::ticksToUs(mPress.shownTicks - mPress.pressTicks) / 1000;
+    if (mPress.heldAtPress) {
+        LOG_DEBUG("GlanceFx: press to data %lu ms (variant %u): %s, content already held at the press\n",
+                  ms, static_cast<unsigned>(mPress.variant), rowName(mPress.row));
+    } else {
+        const unsigned long appMs = GlanceOrbitFx::ticksToUs(mPress.arrivedTicks - mPress.pressTicks) / 1000;
+        LOG_DEBUG("GlanceFx: press to data %lu ms (variant %u): %s, content came from its app %lu ms after the press\n",
+                  ms, static_cast<unsigned>(mPress.variant), rowName(mPress.row), appMs);
+    }
+}
+
+void MenuGlances::loadOrbitNames(int16_t fromRow)
+{
+    const int16_t count = wheel.getNumberOfItems();
+    for (int8_t k = -GlanceOrbitFx::kReach; k <= GlanceOrbitFx::kReach; ++k) {
+        int16_t row = static_cast<int16_t>((fromRow + k) % count);
+        if (row < 0) {
+            row += count;
+        }
+        if (row == Id::NOTIFICATION) {
+            mOrbitFx.setName(k, touchgfx::TypedText(T_TEXT_NOTIFICATIONS).getText());
+        } else if (row - Id::COUNT < static_cast<int16_t>(mWidgetsPool.size())) {
+            mOrbitFx.setName(k, mWidgetsPool[row - Id::COUNT].altname);
+        } else {
+            mOrbitFx.setName(k, "");
+        }
+    }
 }
 
 void MenuGlances::setNotifications(uint32_t callsNum, uint32_t emailsNum, uint32_t msgsNum)
@@ -43,7 +195,8 @@ void MenuGlances::updAppList(const App::GlanceListRef &list)
     // Not in the middle of a scroll: changing the rows under a moving wheel
     // would land it somewhere the user did not ask for. The newest list waits
     // for the wheel to settle (applyPendingList()); older ones are dropped.
-    if (wheel.isAnimating()) {
+    // The same during a scroll transition: the item under it must not change.
+    if (isScrolling()) {
         mPendingList = list;
         mHasPendingList = true;
         return;
@@ -55,7 +208,7 @@ void MenuGlances::updAppList(const App::GlanceListRef &list)
 
 void MenuGlances::applyPendingList()
 {
-    if (!mHasPendingList || wheel.isAnimating()) {
+    if (!mHasPendingList || isScrolling()) {
         return;
     }
     mHasPendingList = false;
@@ -107,6 +260,7 @@ void MenuGlances::applyList(const App::GlanceListRef &list)
         updateGlanceControls(*items);
     }
 
+    notePressData();
     update();
 }
 
@@ -139,6 +293,16 @@ int16_t MenuGlances::getNumberOfItems()
 
 void MenuGlances::selectNext()
 {
+    scrollBy(1);
+}
+
+void MenuGlances::selectPrev()
+{
+    scrollBy(-1);
+}
+
+void MenuGlances::scrollBy(int8_t direction)
+{
     if (wheel.getNumberOfItems() <= 1) {
         return;
     }
@@ -146,25 +310,31 @@ void MenuGlances::selectNext()
     // The user's choice now: an item still waiting to be restored is not.
     mWantedId = kNoWantedId;
 
-    int16_t p = wheel.getSelectedItem() + 1;
-    wheel.animateToItem(p, Gui::Config::kGlancesAnimationSteps);
-    sideBar.animateToId(p, Gui::Config::kGlancesAnimationSteps);
+    const int16_t from = wheel.getSelectedItem();
+    const int16_t p = from + direction;
 
-    update();
-}
-
-void MenuGlances::selectPrev()
-{
-    if (wheel.getNumberOfItems() <= 1) {
+    if (!isOrbitScroll()) {
+        wheel.animateToItem(p, Gui::Config::kGlancesAnimationSteps);
+        sideBar.animateToId(p, Gui::Config::kGlancesAnimationSteps);
+        armPressToData(wheel.getSelectedItem());
+        update();
         return;
     }
 
-    mWantedId = kNoWantedId;
-
-    int16_t p = wheel.getSelectedItem() - 1;
-    wheel.animateToItem(p, Gui::Config::kGlancesAnimationSteps);
-    sideBar.animateToId(p, Gui::Config::kGlancesAnimationSteps);
-
+    // The wheel jumps, so only whole items are ever drawn under the names. A
+    // press while a scroll is still on screen gets no motion at all, only
+    // the next item drawn clean: fast presses go item to clean item, never
+    // through a half-drawn one.
+    if (mOrbitFx.isRunning()) {
+        mOrbitFx.cancel();
+        sideBar.animateToId(p, 0);
+    } else {
+        loadOrbitNames(from);
+        mOrbitFx.start(direction);
+        sideBar.animateToId(p, mOrbitFx.getSteps());
+    }
+    wheel.animateToItem(p, 0);
+    armPressToData(wheel.getSelectedItem());
     update();
 }
 
@@ -174,6 +344,7 @@ void MenuGlances::selectItem(int16_t itemIndex)
         return;
     }
 
+    mOrbitFx.cancel();
     wheel.animateToItem(itemIndex, 0);
     sideBar.setActiveId(wheel.getSelectedItem());
 
@@ -197,6 +368,8 @@ void MenuGlances::selectNextLastActivity()
 
 void MenuGlances::wheelUpdateItem(MenuGlancesItem &item, int16_t itemIndex)
 {
+    item.setOrbitStyle(isOrbitScroll());
+
     if (itemIndex == Id::NOTIFICATION) {
         item.setName(T_TEXT_NOTIFICATIONS);
         return;

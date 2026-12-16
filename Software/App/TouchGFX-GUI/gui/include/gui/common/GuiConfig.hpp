@@ -34,6 +34,19 @@ constexpr int32_t kMenuAnimationSteps = 4;
 /// the other menus are not part of that change.
 constexpr int32_t kGlancesAnimationSteps = 2;
 
+/// The Glances scroll:
+///  7 = names glide, data snaps (GlanceOrbitFx): the wheel jumps, so the
+///      centre shows the new glance's content from the press frame, and the
+///      names move like the Track menu's rows (OrbitMenu) in the two name
+///      bands only, never through the centre, over 3 frames (300 ms);
+///  0 = the wheel's own animation, as above, kept as the fallback.
+/// Other values are unused, and the static_assert below rejects them.
+/// In the simulator the v key switches between 0 and 7, so the two can be
+/// compared in one build.
+constexpr uint8_t kGlancesScrollFx = 7;
+static_assert(kGlancesScrollFx == 0 || kGlancesScrollFx == 7,
+              "kGlancesScrollFx: 0 (wheel) or 7 (names glide, data snaps)");
+
 constexpr uint32_t kScreenTimeoutSteps      = GUI_CONFIG_MS_2_TICKS(30000);     // 30s
 constexpr uint32_t kSavedScreenTimeout      = GUI_CONFIG_MS_2_TICKS(1000);      // 1s;
 constexpr uint32_t kTitleInfoSwitchPeriod   = GUI_CONFIG_MS_2_TICKS(3000);      // 3s;

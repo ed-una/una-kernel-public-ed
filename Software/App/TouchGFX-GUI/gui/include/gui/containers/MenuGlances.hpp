@@ -4,6 +4,7 @@
 #include <gui_generated/containers/MenuGlancesBase.hpp>
 #include <touchgfx/widgets/canvas/Line.hpp>
 #include <touchgfx/widgets/BoxWithBorder.hpp>
+#include <gui/containers/GlanceOrbitFx.hpp>
 
 #include "gui/common/GuiLogger.hpp"
 #include "Components/Shared/GlanceEntry.hpp"
@@ -55,6 +56,14 @@ public:
     void selectNext();
     void selectPrev();
     void selectItem(int16_t itemIndex);
+
+    /// Advance the scroll transition. Call every tick.
+    void tickScrollFx();
+
+    /// Switch between the wheel (0) and names gliding in the bands (7),
+    /// whatever Gui::Config::kGlancesScrollFx says. Simulator only, for
+    /// comparing them.
+    void cycleScrollFx();
     uint16_t getSelectedItem();
 
     bool isNotificationSelected();
@@ -67,6 +76,66 @@ protected:
     virtual void wheelUpdateCenterItem(MenuGlancesCenterItem &item, int16_t itemIndex) override;
 
     void update();
+
+    /// One press of L1 or L2: @p direction +1 next, -1 previous.
+    void scrollBy(int8_t direction);
+
+    /// A wheel animation or a scroll transition is under way: a new list
+    /// waits for it (applyPendingList()).
+    bool isScrolling() const;
+
+    /// The names gliding in the bands (variant 7).
+    GlanceOrbitFx mOrbitFx;
+
+    /// Gui::Config::kGlancesScrollFx, or what the simulator's v key chose:
+    /// 0 the wheel, 7 names gliding in the bands.
+    uint8_t mScrollVariant = 0;
+
+    void setScrollVariant(uint8_t variant);
+    /// 7: the wheel jumps and GlanceOrbitFx moves the names.
+    bool isOrbitScroll() const;
+
+    /// Press to data: the time from a press of L1 or L2 to the first frame
+    /// whose centre shows the new glance's content, still (GlanceFx line). Measured where that frame draws the centre item.
+    class DataProbe : public touchgfx::Widget
+    {
+    public:
+        explicit DataProbe(const MenuGlances& owner) : mOwner(owner) {}
+        virtual void draw(const touchgfx::Rect&) const override { mOwner.onCentreDrawn(); }
+        virtual touchgfx::Rect getSolidRect() const override { return touchgfx::Rect(); }
+    private:
+        const MenuGlances& mOwner;
+    };
+    DataProbe mDataProbe{*this};
+
+    struct PressToData {
+        bool armed = false;         ///< a press waits for its data frame
+        bool reportDue = false;     ///< shown: log at the next tick
+        bool heldAtPress = false;   ///< the glance had content when pressed
+        bool arrived = false;       ///< content came after the press
+        int16_t row = -1;           ///< the item pressed to
+        uint8_t variant = 0;
+        uint32_t pressTicks = 0;
+        uint32_t arrivedTicks = 0;
+        uint32_t shownTicks = 0;
+    };
+    mutable PressToData mPress;
+
+    /// The item at @p row has content to show: a glance whose app has sent
+    /// controls (or whose last ones are kept), or Notifications.
+    bool rowHasData(int16_t row) const;
+    /// Called while a frame draws the centre item.
+    void onCentreDrawn() const;
+    /// A press of L1 or L2 has moved the selection to @p row.
+    void armPressToData(int16_t row);
+    /// Content may have come for the pressed item.
+    void notePressData();
+    /// Log a press whose data frame has been drawn.
+    void reportPressToData();
+    const char* rowName(int16_t row) const;
+
+    /// The names of the rows a scroll from @p fromRow passes.
+    void loadOrbitNames(int16_t fromRow);
 
     uint32_t mNotifCallsNum = 0;
     uint32_t mNotifEmailsNum = 0;
