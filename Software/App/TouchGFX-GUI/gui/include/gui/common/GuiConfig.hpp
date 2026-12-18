@@ -35,17 +35,25 @@ constexpr int32_t kMenuAnimationSteps = 4;
 constexpr int32_t kGlancesAnimationSteps = 2;
 
 /// The Glances scroll:
-///  7 = names glide, data snaps (GlanceOrbitFx): the wheel jumps, so the
-///      centre shows the new glance's content from the press frame, and the
+///  8 = names glide, data pushes (the default): the wheel jumps, so the
+///      centre shows the new glance's content from the press frame; the
 ///      names move like the Track menu's rows (OrbitMenu) in the two name
-///      bands only, never through the centre, over 3 frames (300 ms);
-///  0 = the wheel's own animation, as above, kept as the fallback.
+///      bands only, never through the centre (GlanceOrbitFx), and in the
+///      centre row the new glance's content comes in from the side the
+///      names come from and pushes the old one out, clipped to that row.
+///      Names and push move together over 3 frames (300 ms), easing out:
+///      33, 20, then 7 px of the 60 px row. The wheel's own two centre
+///      items are moved, so no glance's content is copied;
+///  7 = as 8, but the centre row snaps to the new glance on the press
+///      frame instead of pushing;
+///  0 = the wheel's own animation, kept as the fallback.
 /// Other values are unused, and the static_assert below rejects them.
-/// In the simulator the v key switches between 0 and 7, so the two can be
+/// In the simulator the v key steps through 0, 7 and 8, so they can be
 /// compared in one build.
-constexpr uint8_t kGlancesScrollFx = 7;
-static_assert(kGlancesScrollFx == 0 || kGlancesScrollFx == 7,
-              "kGlancesScrollFx: 0 (wheel) or 7 (names glide, data snaps)");
+constexpr uint8_t kGlancesScrollFx = 8;
+static_assert(kGlancesScrollFx == 0 || kGlancesScrollFx == 7 || kGlancesScrollFx == 8,
+              "kGlancesScrollFx: 0 (wheel), 7 (names glide, data snaps) "
+              "or 8 (names glide, data pushes)");
 
 constexpr uint32_t kScreenTimeoutSteps      = GUI_CONFIG_MS_2_TICKS(30000);     // 30s
 constexpr uint32_t kSavedScreenTimeout      = GUI_CONFIG_MS_2_TICKS(1000);      // 1s;

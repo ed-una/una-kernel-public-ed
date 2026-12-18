@@ -60,9 +60,9 @@ public:
     /// Advance the scroll transition. Call every tick.
     void tickScrollFx();
 
-    /// Switch between the wheel (0) and names gliding in the bands (7),
-    /// whatever Gui::Config::kGlancesScrollFx says. Simulator only, for
-    /// comparing them.
+    /// Step through the wheel (0), names gliding in the bands (7) and the
+    /// same with the centre pushed (8), whatever Gui::Config::kGlancesScrollFx
+    /// says. Simulator only, for comparing them.
     void cycleScrollFx();
     uint16_t getSelectedItem();
 
@@ -84,16 +84,68 @@ protected:
     /// waits for it (applyPendingList()).
     bool isScrolling() const;
 
-    /// The names gliding in the bands (variant 7).
+    /// The names gliding in the bands (variants 7 and 8).
     GlanceOrbitFx mOrbitFx;
 
     /// Gui::Config::kGlancesScrollFx, or what the simulator's v key chose:
-    /// 0 the wheel, 7 names gliding in the bands.
+    /// 0 the wheel, 7 names gliding in the bands, 8 the same with the
+    /// centre pushed.
     uint8_t mScrollVariant = 0;
 
     void setScrollVariant(uint8_t variant);
-    /// 7: the wheel jumps and GlanceOrbitFx moves the names.
+    /// 7 or 8: the wheel jumps and GlanceOrbitFx moves the names.
     bool isOrbitScroll() const;
+    /// 8: the centre row pushes the old glance out as the new one comes in.
+    bool isPushScroll() const;
+
+    /**
+     * @brief   The push (variant 8), from the wheel's own two centre items.
+     * @details After the jump one of them shows the new glance at the top of
+     *          the centre row's clip and the other, the wheel's spare, sits
+     *          just outside it. The spare is given the old glance, and the
+     *          two are moved together through the clip, easing out (33, 20,
+     *          then 7 px of the 60 px row) over the same 3 frames as the
+     *          names; on the settled frame they go
+     *          back where the wheel had them and the spare gets back the row
+     *          the wheel's list put in it. The glances' drawables are moved
+     *          with their item, never copied, and the wheel's clip is what
+     *          keeps every pixel of them inside the centre row.
+     */
+    struct Push {
+        MenuGlancesCenterItem* in = nullptr;    ///< shows the new glance
+        MenuGlancesCenterItem* out = nullptr;   ///< the spare, showing the old one
+        int16_t inRestY = 0;                    ///< where the wheel had them
+        int16_t outRestY = 0;
+        int16_t fromRow = -1;                   ///< the old glance's row
+        int8_t direction = 1;
+        uint8_t step = 0;                       ///< 0 idle, else the step shown
+    };
+    Push mPush;
+
+    /// The row the wheel's list last put in each of its two centre items,
+    /// for giving the spare back its own after a push.
+    int16_t mCentreRow[2] = { -1, -1 };
+
+    /// Start a push from @p fromRow, once the wheel has jumped. Does nothing,
+    /// the scroll then is variant 7's, if the centre items are not where a
+    /// jump leaves them.
+    void startPush(int16_t fromRow, int8_t direction);
+    /// Place the two centre items for step @p step of the scroll.
+    void layoutPush(uint8_t step);
+    /// End a push at once, the wheel's centre as it was before it.
+    void stopPush();
+
+    /// The index of @p item among the wheel's centre items, or -1.
+    int centreSlot(const MenuGlancesCenterItem& item);
+    /// Show row @p itemIndex in @p item.
+    void fillCentreItem(MenuGlancesCenterItem& item, int16_t itemIndex);
+
+    /// Time what the centre items draw in each frame of the scroll that
+    /// starts now (MenuGlancesCenterItem::Meter).
+    void startCentreMeter();
+    /// Once per tick, after the scroll has moved on: the frame drawn next.
+    void advanceCentreMeter(bool orbitWasRunning);
+    void stopCentreMeter();
 
     /// Press to data: the time from a press of L1 or L2 to the first frame
     /// whose centre shows the new glance's content, still (GlanceFx line). Measured where that frame draws the centre item.
