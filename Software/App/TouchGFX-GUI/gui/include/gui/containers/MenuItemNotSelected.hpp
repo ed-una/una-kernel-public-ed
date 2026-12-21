@@ -2,6 +2,7 @@
 #define MENUITEMNOTSELECTED_HPP
 
 #include <gui_generated/containers/MenuItemNotSelectedBase.hpp>
+#include <gui/common/LabelFitFont.hpp>
 #include <touchgfx/Unicode.hpp>
 
 class MenuItemNotSelected : public MenuItemNotSelectedBase
@@ -26,6 +27,19 @@ public:
     void setTipColor(touchgfx::colortype color);
 
     MenuItemNotSelected &operator=(const MenuItemNotSelected &other);
+
+    /**
+     * @brief Make the label and tip fit where this row is drawn, shortening
+     *        either with "..." if it is too wide for the round screen there.
+     *
+     * These rows are already in the smallest menu font, so nothing shrinks.
+     * Text that fits is left exactly as it is, and so is a label with a line
+     * break in it. Changes only what this row draws; see
+     * MenuItemSelected::fitToRow.
+     *
+     * @param  place: the row's screen position and the rows its wheel shows.
+     */
+    void fitToRow(const LabelFit::Place &place);
 
 protected:
 

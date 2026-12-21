@@ -52,6 +52,13 @@ const LabelTier &pickTier(float absD)
     return kTiers[sizeof(kTiers) / sizeof(kTiers[0]) - 1];
 }
 
+// The tier fonts, largest first: a label too wide in its tier's font drops
+// down this list until it fits.
+const TypedTextId kStepDown[] = {
+    T_TMP_SEMIBOLD_26_L, T_TMP_SEMIBOLD_22_L, T_TMP_SEMIBOLD_20_L, T_TMP_SEMIBOLD_18_L,
+};
+const int kStepDownCount = sizeof(kStepDown) / sizeof(kStepDown[0]);
+
 } // namespace
 
 
@@ -87,6 +94,7 @@ void OrbitMenuItem::initialize()
 
     label.setColor(SDK::GUI::Color::WHITE);
     labelBuffer[0] = 0;
+    labelFull[0] = 0;
     label.setWildcard(labelBuffer);
     label.setTypedText(touchgfx::TypedText(T_TMP_SEMIBOLD_25_L));
     add(label);
@@ -113,13 +121,27 @@ void OrbitMenuItem::setData(touchgfx::BitmapId static60, touchgfx::BitmapId stat
         mIcon30 = static30;
     }
 
-    touchgfx::Unicode::fromUTF8(reinterpret_cast<const uint8_t *>(text),
-                                labelBuffer, kLabelSize);
+    labelFull[0] = 0;
+    if (text != nullptr) {
+        touchgfx::Unicode::fromUTF8(reinterpret_cast<const uint8_t *>(text),
+                                    labelFull, kLabelSize);
+    }
+    labelFull[kLabelSize - 1] = 0;
+    touchgfx::Unicode::strncpy(labelBuffer, labelFull, kLabelSize);
+}
+
+void OrbitMenuItem::placeLabel(touchgfx::TypedTextId font, int16_t textX, int16_t rowH)
+{
+    label.setTypedText(touchgfx::TypedText(font));
+    label.setPosition(textX, 0, 240 - textX, rowH);
+    label.resizeHeightToCurrentText();
+    label.setY((rowH - label.getHeight()) / 2);
 }
 
 void OrbitMenuItem::render(bool bigIcon, touchgfx::TypedTextId labelFont,
                            touchgfx::colortype labelColor,
-                           int16_t iconCenterX, int16_t textX, int16_t centerY)
+                           int16_t iconCenterX, int16_t textX, int16_t centerY,
+                           const LabelFit::Place &menu)
 {
     // Full-width row; icon and label are placed independently in row-local X.
     const int16_t rowH = 60; // tall enough for the 60px centre icon.
@@ -131,15 +153,35 @@ void OrbitMenuItem::render(bool bigIcon, touchgfx::TypedTextId labelFont,
     const int16_t iconSz = icon.getHeight();
     icon.setXY(static_cast<int16_t>(iconCenterX - iconSz / 2), (rowH - iconSz) / 2);
 
-    // Label: left-aligned font, colour is the tier colour.
-    label.setTypedText(touchgfx::TypedText(labelFont));
+    // Label: left-aligned font, colour is the tier colour. Fitted from the
+    // full name each time: a step down or "..." from a frame where the row was
+    // lower does not carry over.
+    const int16_t rowY = static_cast<int16_t>(centerY - rowH / 2);
+    LabelFit::Place place = menu;
+    place.originY += rowY;
+
+    touchgfx::Unicode::strncpy(labelBuffer, labelFull, kLabelSize);
     label.setColor(labelColor);
-    label.setPosition(textX, 0, 240 - textX, rowH);
-    label.resizeHeightToCurrentText();
-    label.setY((rowH - label.getHeight()) / 2);
+    placeLabel(labelFont, textX, rowH);
+
+    if (!LabelFit::fits(label, labelBuffer, place)) {
+        int step = 0;
+        while (step < kStepDownCount && kStepDown[step] != labelFont) {
+            ++step;
+        }
+        // Not a tier font in the list (the regular one): no smaller to try.
+        bool fitted = false;
+        for (++step; step < kStepDownCount && !fitted; ++step) {
+            placeLabel(kStepDown[step], textX, rowH);
+            fitted = LabelFit::fits(label, labelBuffer, place);
+        }
+        if (!fitted) {
+            LabelFit::ellipsizeToFit(label, labelBuffer, kLabelSize, place);
+        }
+    }
 
     setWidthHeight(240, rowH);
-    setXY(0, static_cast<int16_t>(centerY - rowH / 2));
+    setXY(0, rowY);
 }
 
 
@@ -415,6 +457,11 @@ void OrbitMenu::layout()
 
     const int16_t baseCenter = static_cast<int16_t>(lroundf(mScrollPos));
 
+    // Where the menu is on screen, and the rows it shows (it clips its rows).
+    const touchgfx::Rect onScreen = getAbsoluteRect();
+    const LabelFit::Place menuPlace = { onScreen.x, onScreen.y, onScreen.y,
+                                        onScreen.y + onScreen.height };
+
     for (int16_t s = 0; s < kVisible; s++) {
         const int16_t offset  = s - kVisible / 2;          // -2..+2
         const int16_t virt    = baseCenter + offset;
@@ -486,7 +533,8 @@ void OrbitMenu::layout()
                          tier.color,
                          static_cast<int16_t>(iconCenterX),
                          static_cast<int16_t>(textX),
-                         static_cast<int16_t>(y));
+                         static_cast<int16_t>(y),
+                         menuPlace);
         mSlotAbsD[s] = ad;
     }
 

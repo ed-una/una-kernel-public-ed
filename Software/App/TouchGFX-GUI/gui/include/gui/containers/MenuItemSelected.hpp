@@ -2,6 +2,7 @@
 #define MENUITEMSELECTED_HPP
 
 #include <gui_generated/containers/MenuItemSelectedBase.hpp>
+#include <gui/common/LabelFitFont.hpp>
 #include <touchgfx/Unicode.hpp>
 
 class MenuItemSelected : public MenuItemSelectedBase
@@ -33,6 +34,21 @@ public:
     bool getToggle();
 
     MenuItemSelected &operator=(const MenuItemSelected &other);
+
+    /**
+     * @brief Make the label and tip fit where this row is drawn.
+     *
+     * A label too wide for the round screen there drops from SemiBold 30 to
+     * SemiBold 25, and is shortened with "..." if it is still too wide (or
+     * was already in a smaller font). A tip too wide is shortened with "...".
+     * Text that fits is left exactly as it is, and so is a label with a line
+     * break in it, which was laid out by hand. Changes only what this row
+     * draws: the label it was configured with is untouched, and the next
+     * copy (operator=) brings it back in full.
+     *
+     * @param  place: the row's screen position and the rows its wheel shows.
+     */
+    void fitToRow(const LabelFit::Place &place);
 
 protected:
     enum ActiveStyle

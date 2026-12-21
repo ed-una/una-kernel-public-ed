@@ -46,19 +46,21 @@ public:
     uint16_t getSelectedItem();
 
 
-    // Whether one line of text in this font is fully visible in the selected
-    // (centre) row: inside the round screen and clear of the side bar's arc,
-    // not just inside the row's box. Lets a screen pick a smaller font for a
-    // long label; nothing in Menu calls it.
-    bool centreRowFits(const touchgfx::Unicode::UnicodeChar *text, TypedTextId font);
-
     ScrollWheelWithSelectionStyle &getWheel();
     MenuItemSelected *getSelectedItem(int16_t itemIndex);
     MenuItemNotSelected *getNotSelectedItem(int16_t itemIndex);
 
 protected:
+    // Fill a row from its item, then fit its label and tip to where the row
+    // is on the round screen (MenuItemSelected::fitToRow), so every menu gets
+    // shrink-to-fit with no code of its own.
     virtual void wheelUpdateItem(MenuItemNotSelected &item, int16_t itemIndex) override;
     virtual void wheelUpdateCenterItem(MenuItemSelected &item, int16_t itemIndex) override;
+
+    // Where the row @p slot rows from the selected one rests on screen.
+    LabelFit::Place rowPlace(int16_t slot);
+    // Where to fit an unselected row for: see Menu.cpp.
+    LabelFit::Place otherRowPlace();
 
     touchgfx::Callback <Menu> mAnimationEndCb;
     void scrollWheelAnimationEndCb();

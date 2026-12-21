@@ -170,6 +170,19 @@ void MenuItemNotSelected::updStyle()
 
 
 
+void MenuItemNotSelected::fitToRow(const LabelFit::Place &place)
+{
+    if (text.isVisible() && !LabelFit::hasLineBreak(textBuffer)
+            && LabelFit::ellipsizeToFit(text, textBuffer, TEXT_SIZE, place)) {
+        text.invalidate();
+    }
+
+    if (textTip.isVisible() && !LabelFit::hasLineBreak(textTipBuffer)
+            && LabelFit::ellipsizeToFit(textTip, textTipBuffer, TEXTTIP_SIZE, place)) {
+        textTip.invalidate();
+    }
+}
+
 MenuItemNotSelected &MenuItemNotSelected::operator=(const MenuItemNotSelected &other)
 {
     if (this != &other) {

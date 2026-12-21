@@ -168,6 +168,7 @@ add_executable(una-host-tests
     kernel/HrTracker_test.cpp
     kernel/ImuFifoLatency_test.cpp
     kernel/ImuTimeBase_test.cpp
+    kernel/LabelFit_test.cpp
     kernel/LatencyAggregate_test.cpp
     kernel/LogThrottle_test.cpp
     kernel/MagBosch_test.cpp
@@ -211,6 +212,12 @@ add_executable(una-host-tests
 # File.hpp is a fake of the FatFs-backed one, for that source file only.
 set_source_files_properties(kernel/SettingsManagerBase_test.cpp PROPERTIES
     INCLUDE_DIRECTORIES "${CMAKE_CURRENT_LIST_DIR}/include/FakeFs"
+)
+
+# LabelFit_test.cpp tests the menus' label fitting, which is plain C++ in the
+# GUI's headers: give that source file alone the GUI's include folder.
+set_source_files_properties(kernel/LabelFit_test.cpp PROPERTIES
+    INCLUDE_DIRECTORIES "${UNA_KERNEL_ROOT}/Software/App/TouchGFX-GUI/gui/include"
 )
 
 # AppSurfaceInfo_test.cpp runs a writer thread against a reader. GoogleTest

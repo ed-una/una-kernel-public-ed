@@ -248,6 +248,29 @@ void MenuItemSelected::updStyle()
     icon.invalidate();
 }
 
+void MenuItemSelected::fitToRow(const LabelFit::Place &place)
+{
+    if (text.isVisible() && !LabelFit::hasLineBreak(textBuffer)
+            && !LabelFit::fits(text, textBuffer, place)) {
+        // One size down first, if the label is in the usual size. Both are
+        // centred, so only the height and the letters change.
+        const TypedTextId current = text.getTypedText().getId();
+        if (current == T_TMP_SEMIBOLD_30 || current == T_MENU_ITEM_S_TMP) {
+            text.setTypedText(touchgfx::TypedText(T_TMP_SEMIBOLD_25));
+            if (mStyle != STYLE_TIP) {
+                alignTextY(text);  // a tip row keeps its label at the top
+            }
+        }
+        LabelFit::ellipsizeToFit(text, textBuffer, TEXT_SIZE, place);
+        text.invalidate();
+    }
+
+    if (textTip.isVisible() && !LabelFit::hasLineBreak(textTipBuffer)
+            && LabelFit::ellipsizeToFit(textTip, textTipBuffer, TEXTTIP_SIZE, place)) {
+        textTip.invalidate();
+    }
+}
+
 MenuItemSelected &MenuItemSelected::operator=(const MenuItemSelected &other)
 {
     if (this != &other) {

@@ -49,10 +49,13 @@ MAX_ITEMS = 30
 MAX_LABEL = 31
 
 # Every label must be fully visible in the selected (centre) row of the wheel,
-# in its usual font or, if it is too wide for that, in the smaller one the
-# picker then draws it in. Keep these in step with the watch:
-#   FONT, FONT_SMALL   SettingsClockFormatView.cpp kSelectedFont(Small)
-#   VISIBLE_RADIUS     Menu.cpp kVisibleRadius: text stays inside this radius
+# in its usual font or, if it is too wide for that, in the smaller one every
+# Menu then draws it in (MenuItemSelected::fitToRow); a label too wide for
+# that too would be shortened with "...". The check here measures the whole
+# line, which is stricter than the watch, which measures only the rows the
+# letters cover. Keep these in step with the watch:
+#   FONT, FONT_SMALL   MenuItemSelected::fitToRow: SemiBold 30, then 25
+#   VISIBLE_RADIUS     LabelFit.hpp kArcRadius: text stays inside this radius
 #                      of the screen's centre, clear of the side bar's arc
 #   ROW_Y, ROW_HEIGHT  MenuBase.cpp: the wheel's y and drawable size; the
 #                      selected row is at the wheel's top (offset 0)
@@ -416,9 +419,10 @@ class Font:
         return sum(self.advance[c] for c in text)
 
     def fits_centre_row(self, text):
-        """As Menu::centreRowFits: one line, centred in the selected row, with
-        its farthest edge d from the screen's centre, fits if half its width w
-        is inside the circle there: (w/2)^2 + d^2 <= R^2."""
+        """As LabelFit's check on the watch, but on the whole line: one line,
+        centred in the selected row, with its farthest edge d from the
+        screen's centre, fits if half its width w is inside the circle there:
+        (w/2)^2 + d^2 <= R^2."""
         top = ROW_Y + (ROW_HEIGHT - self.height) // 2
         bottom = top + self.height
         d = max(abs(top - SCREEN_CENTRE_Y), abs(bottom - SCREEN_CENTRE_Y))

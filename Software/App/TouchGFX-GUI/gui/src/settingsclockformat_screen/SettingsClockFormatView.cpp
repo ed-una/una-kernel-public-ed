@@ -7,12 +7,6 @@ namespace {
 /// the generator keeps labels shorter than that.
 constexpr uint16_t kLabelSize = 32;
 
-/// The selected row's font (MenuItemSelected's default), and the smaller one
-/// a label that would not fit is drawn in. Keep in step with FONT and
-/// FONT_SMALL in gen_time_zone_table.py.
-constexpr TypedTextId kSelectedFont = T_TMP_SEMIBOLD_30;
-constexpr TypedTextId kSelectedFontSmall = T_TMP_SEMIBOLD_25;
-
 }  // namespace
 
 SettingsClockFormatView::SettingsClockFormatView()
@@ -99,17 +93,11 @@ void SettingsClockFormatView::setItemLabel(int16_t index, const char *label)
     touchgfx::Unicode::UnicodeChar text[kLabelSize]{};
     touchgfx::Unicode::strncpy(text, label, kLabelSize - 1);
 
-    MenuItemSelected *selected = menu.getSelectedItem(index);
-    selected->config(text);
+    // A long name (Santo Domingo, North America) is drawn one size smaller in
+    // the selected row by Menu itself; the generator checks every label fits
+    // in that size.
+    menu.getSelectedItem(index)->config(text);
     menu.getNotSelectedItem(index)->config(text);
-
-    // A long name (Santo Domingo, North America) would run under the side
-    // bar's arc and off the round screen in the selected row's usual font, so
-    // that row draws it one size smaller. The generator checks every label
-    // fits in the smaller one.
-    if (!menu.centreRowFits(text, kSelectedFont)) {
-        selected->setMsgTypedTextId(kSelectedFontSmall);
-    }
 }
 
 void SettingsClockFormatView::setItemLabel(int16_t index, TypedTextId label)

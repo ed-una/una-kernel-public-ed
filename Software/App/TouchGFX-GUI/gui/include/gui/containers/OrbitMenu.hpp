@@ -2,6 +2,7 @@
 #define ORBITMENU_HPP
 
 #include <gui_generated/containers/OrbitMenuBase.hpp>
+#include <gui/common/LabelFitFont.hpp>
 #include <touchgfx/widgets/Image.hpp>
 #include <touchgfx/widgets/TextAreaWithWildcard.hpp>
 #include <touchgfx/hal/Types.hpp>
@@ -40,18 +41,29 @@ public:
      *                    shifting the icon sideways.
      * @param textX     Text left X (row-local).
      * @param centerY   Vertical centre of the row.
+     * @param menu      The menu's screen position (origin) and the rows it
+     *                  shows (clip), to fit the label to the round screen.
+     *
+     * A label too wide for the screen where the row is drops through the
+     * smaller tier fonts (26, 22, 20, 18) until it fits, and is shortened
+     * with "..." if it still does not at 18. Worked out afresh from the full
+     * name every frame, since the row's height on screen changes as it moves.
      */
     void render(bool bigIcon, touchgfx::TypedTextId labelFont,
-                touchgfx::colortype labelColor, int16_t iconCenterX, int16_t textX, int16_t centerY);
+                touchgfx::colortype labelColor, int16_t iconCenterX, int16_t textX, int16_t centerY,
+                const LabelFit::Place &menu);
 
 private:
     static const uint16_t kLabelSize = 24;
 
     void freeDynamic();        ///< Delete any dynamic bitmaps this row owns.
+    /// Put the label in @p font at @p textX, centred in a row @p rowH tall.
+    void placeLabel(touchgfx::TypedTextId font, int16_t textX, int16_t rowH);
 
     touchgfx::Image                    icon;
     touchgfx::TextAreaWithOneWildcard  label;
     touchgfx::Unicode::UnicodeChar     labelBuffer[kLabelSize];
+    touchgfx::Unicode::UnicodeChar     labelFull[kLabelSize];  ///< As set, before any "..."
 
     /// Currently used id (static or dynamic). No icon until setData() says
     /// otherwise -- zero would be a real database entry, not the absence of one.

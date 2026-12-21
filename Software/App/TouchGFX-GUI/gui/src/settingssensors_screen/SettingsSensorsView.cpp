@@ -8,9 +8,8 @@
 #include <gui/common/GuiConfig.hpp>
 
 namespace {
-// Widths (px) the name must fit before it gets an ellipsis: the selection pill
-// on the list, and the result subtitle on the Saved panel.
-constexpr uint16_t kPillWidth   = 200;
+// Width (px) the name must fit on the Saved panel's result subtitle before it
+// gets an ellipsis. In the list, Menu fits names to the round screen itself.
 constexpr uint16_t kResultWidth = 200;
 
 // "Searching..." dot animation cadence.
@@ -135,7 +134,6 @@ void SettingsSensorsView::configName(uint16_t id, const char* name)
 {
     touchgfx::Unicode::UnicodeChar buf[24];
     touchgfx::Unicode::strncpy(buf, (name && name[0]) ? name : "Unknown", 24);
-    truncToWidth(buf, 24, kPillWidth, T_MENU_ITEM_S_TMP);
     menu.getSelectedItem(id)->config(buf);
     menu.getNotSelectedItem(id)->config(buf);
 }

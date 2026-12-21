@@ -1,18 +1,4 @@
 #include <gui/containers/Menu.hpp>
-#include <touchgfx/TypedText.hpp>
-#include <touchgfx/hal/HAL.hpp>
-
-namespace {
-
-/// Radius from the screen's centre that text stays inside. The side bar's arc
-/// (SideBarBigBase: radius 112, line width 8.5, centred on the screen) is drawn
-/// over the wheel, so its inner edge, 112 - 8.5 / 2 = 107.75, is the limit.
-/// Less 2 px for the anti-aliased edges of the letters and the arc. Keep in
-/// step with VISIBLE_RADIUS in gen_time_zone_table.py.
-constexpr int32_t kVisibleRadius = 105;
-
-}  // namespace
-
 
 Menu::Menu() : 
     mAnimationEndCb(this, &Menu::scrollWheelAnimationEndCb)
@@ -179,37 +165,6 @@ uint16_t Menu::getSelectedItem()
     return wheel.getSelectedItem();
 }
 
-bool Menu::centreRowFits(const touchgfx::Unicode::UnicodeChar *text, TypedTextId font)
-{
-    if (text == nullptr || font == TYPED_TEXT_INVALID) {
-        return true;
-    }
-    const touchgfx::Font *f = touchgfx::TypedText(font).getFont();
-
-    // The selected row on the screen, and one line of text centred in it, as
-    // MenuItemSelected places it (alignTextY).
-    const int32_t rowY = getAbsoluteRect().y + wheel.getY() + wheel.getSelectedItemOffset();
-    const int32_t rowHeight = wheel.getDrawableSize();
-    const int32_t lineHeight = f->getHeight();
-    const int32_t top = rowY + (rowHeight - lineHeight) / 2;
-    const int32_t bottom = top + lineHeight;
-
-    // The line's edge farthest from the screen's centre sets the width.
-    const int32_t centreY = touchgfx::HAL::DISPLAY_HEIGHT / 2;
-    const int32_t dTop = top > centreY ? top - centreY : centreY - top;
-    const int32_t dBottom = bottom > centreY ? bottom - centreY : centreY - bottom;
-    const int32_t d = dTop > dBottom ? dTop : dBottom;
-    if (d >= kVisibleRadius) {
-        return false;
-    }
-
-    // Centred text of width w reaches w / 2 from the centre line; at height d
-    // the circle reaches sqrt(R^2 - d^2). Squared and doubled, no sqrt needed:
-    // w^2 <= 4 * (R^2 - d^2).
-    const int32_t w = f->getStringWidth(text);
-    return w * w <= 4 * (kVisibleRadius * kVisibleRadius - d * d);
-}
-
 ScrollWheelWithSelectionStyle &Menu::getWheel()
 {
     return wheel;
@@ -233,14 +188,62 @@ MenuItemNotSelected *Menu::getNotSelectedItem(int16_t itemIndex)
     return nullptr;
 }
 
+LabelFit::Place Menu::rowPlace(int16_t slot)
+{
+    // The wheel's own rows: it clips what it draws to them.
+    const touchgfx::Rect menu = getAbsoluteRect();
+    const int32_t wheelTop = menu.y + wheel.getY();
+    const int32_t wheelBottom = wheelTop + wheel.getHeight();
+
+    // Rows rest a whole item apart, the selected one at the selected offset.
+    const int32_t spacing = wheel.getDrawableSize() + 2 * wheel.getDrawableMargin();
+    const int32_t selectedY = wheelTop + wheel.getSelectedItemOffset();
+
+    const LabelFit::Place place = { menu.x + wheel.getX(), selectedY + slot * spacing,
+                                    wheelTop, wheelBottom };
+    return place;
+}
+
+LabelFit::Place Menu::otherRowPlace()
+{
+    // An unselected row can come to rest in any slot the wheel shows, and
+    // which one is not known when it is filled, so it is fitted for the
+    // narrowest: the slot farthest from the screen's centre of those the wheel
+    // shows in full. With the wheel as it is, that is the one below the
+    // selected row, the only one.
+    const int32_t spacing = wheel.getDrawableSize() + 2 * wheel.getDrawableMargin();
+    LabelFit::Place best = rowPlace(1);
+    int32_t bestDistance = -1;
+
+    for (int16_t slot = -3; slot <= 3; ++slot) {
+        if (slot == 0) {
+            continue;
+        }
+        const LabelFit::Place p = rowPlace(slot);
+        if (p.originY < p.clipTop || p.originY + spacing > p.clipBottom) {
+            continue;  // not shown in full
+        }
+        const int32_t mid = p.originY + spacing / 2 - LabelFit::kCentreY;
+        const int32_t distance = mid < 0 ? -mid : mid;
+        if (distance > bestDistance) {
+            best = p;
+            bestDistance = distance;
+        }
+    }
+
+    return best;
+}
+
 void Menu::wheelUpdateItem(MenuItemNotSelected &item, int16_t itemIndex)
 {
     item = mNotSelItems[itemIndex];
+    item.fitToRow(otherRowPlace());
 }
 
 void Menu::wheelUpdateCenterItem(MenuItemSelected &item, int16_t itemIndex)
 {
     item = mSelItems[itemIndex];
+    item.fitToRow(rowPlace(0));
 }
 
 void Menu::scrollWheelAnimationEndCb()
